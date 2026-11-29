@@ -126,6 +126,20 @@ jobs:
         uses: tailscale/github-action@v2
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
+      
+      # 9.6 经 Tailscale 内网将新镜像流式导入 ali-worker（绕开国内直连 ghcr.io 慢的问题）
+      - name: 📦 经 Tailscale 流式分发镜像至 ali-worker
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SSH_KEY: ${{ secrets.K3S_SSH_KEY }}
+        run: |
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          IMAGE="ghcr.io/ocoldplayo/k3s-edge-cloudnative-lab/edge-web-app:sha-${SHORT_SHA}"
+          docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull "$IMAGE"
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/ci_key && chmod 600 ~/.ssh/ci_key
+          docker save "$IMAGE" | gzip | ssh -o StrictHostKeyChecking=no -i ~/.ssh/ci_key root@100.71.48.5 "gzip -d | k3s ctr images import -"
+          rm -f ~/.ssh/ci_key      
 
       # 10. 走 Tailscale 内网持续交付 (CD)：握手阿里云 Master 并触发滚动更新
       - name: Deploy to AliCloud K3s Cluster
