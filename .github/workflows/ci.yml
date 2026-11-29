@@ -16,7 +16,6 @@ jobs:
   devsecops-pipeline:
     name: 🛡️ DevSecOps 安全左移门禁、Schema 校验与镜像发布
     runs-on: ubuntu-latest
-
     steps:
       # 1. 检出代码
       - name: 📥 检出最新 Git 仓库代码
@@ -121,8 +120,16 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      # 10. 跨公网持续交付 (CD)：握手阿里云 Master 并触发滚动更新
+      # 9.5 接入 Tailscale 加密内网（Ephemeral 临时节点，任务结束自动销毁）
+      - name: 🔗 接入 Tailscale Mesh 加密内网
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: tailscale/github-action@v2
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+
+      # 10. 走 Tailscale 内网持续交付 (CD)：握手阿里云 Master 并触发滚动更新
       - name: Deploy to AliCloud K3s Cluster
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.K3S_MASTER_IP }}
@@ -132,17 +139,17 @@ jobs:
           script_stop: true # 遇到任何报错立刻阻断，防止带病发布
           script: |
             echo "=== 1. 成功建立安全通道，已连接到 ali-master 司令部 ==="
-            
+
             # 提取 7 位短哈希，精准匹配 GHCR 镜像 Tag
             SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
             echo "当前待部署的目标镜像版本 Tag: sha-${SHORT_SHA}"
 
             echo "=== 2. 下发微服务滚动更新，锁定最新 Git SHA 镜像版本 ==="
             kubectl set image deployment/order-api order-api=ghcr.io/ocoldplayo/k3s-edge-cloudnative-lab/edge-web-app:sha-${SHORT_SHA} -n apps
-          
+
             echo "=== 3. 阻塞等待滚动更新完成（最长等待 60 秒超时） ==="
             kubectl rollout status deployment/order-api -n apps --timeout=120s
-          
+
             echo "=== 4. 打印最新调度拓扑，验证 Pod 是否平滑落地在 ali-worker ==="
             kubectl get pods -n apps -o wide
 
