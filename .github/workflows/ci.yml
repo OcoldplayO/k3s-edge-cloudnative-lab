@@ -98,13 +98,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # 7.1 登录阿里云 ACR 个人版（国内加速主仓）
+      - name: 登录阿里云容器镜像服务 (ACR)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: crpi-1y8ou2h1bufi9jp0.cn-chengdu.personal.cr.aliyuncs.com
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
       # 8. 生成不可变镜像版本标签 (latest + 短 Commit SHA)
       - name: 🏷️ 提取 Docker 镜像元数据与唯一版本 Tag
         id: meta
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}/edge-web-app
+          images: |
+            ghcr.io/${{ github.repository }}/edge-web-app
+            crpi-1y8ou2h1bufi9jp0.cn-chengdu.personal.cr.aliyuncs.com/ocoldplayo/edge-web-app
           tags: |
             type=raw,value=latest
             type=sha,prefix=sha-,format=short
@@ -125,21 +136,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: tailscale/github-action@v2
         with:
-          authkey: ${{ secrets.TS_AUTHKEY }}
-      
-      # 9.6 经 Tailscale 内网将新镜像流式导入 ali-worker（绕开国内直连 ghcr.io 慢的问题）
-      - name: 📦 经 Tailscale 流式分发镜像至 ali-worker
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          SSH_KEY: ${{ secrets.K3S_SSH_KEY }}
-        run: |
-          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-          IMAGE="ghcr.io/ocoldplayo/k3s-edge-cloudnative-lab/edge-web-app:sha-${SHORT_SHA}"
-          docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull "$IMAGE"
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/ci_key && chmod 600 ~/.ssh/ci_key
-          docker save "$IMAGE" | gzip | ssh -o StrictHostKeyChecking=no -i ~/.ssh/ci_key root@100.71.48.5 "gzip -d | k3s ctr images import -"
-          rm -f ~/.ssh/ci_key      
+          authkey: ${{ secrets.TS_AUTHKEY }}      
 
       # 10. 走 Tailscale 内网持续交付 (CD)：握手阿里云 Master 并触发滚动更新
       - name: Deploy to AliCloud K3s Cluster
@@ -159,7 +156,7 @@ jobs:
             echo "当前待部署的目标镜像版本 Tag: sha-${SHORT_SHA}"
 
             echo "=== 2. 下发微服务滚动更新，锁定最新 Git SHA 镜像版本 ==="
-            kubectl set image deployment/order-api order-api=ghcr.io/ocoldplayo/k3s-edge-cloudnative-lab/edge-web-app:sha-${SHORT_SHA} -n apps
+            kubectl set image deployment/order-api order-api=crpi-1y8ou2h1bufi9jp0.cn-chengdu.personal.cr.aliyuncs.com/ocoldplayo/edge-web-app:sha-${SHORT_SHA} -n apps
 
             echo "=== 3. 阻塞等待滚动更新完成（最长等待 60 秒超时） ==="
             kubectl rollout status deployment/order-api -n apps --timeout=120s
