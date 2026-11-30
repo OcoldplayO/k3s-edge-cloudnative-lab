@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: order-api
+  name: order-api
+  namespace: apps
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: order-api
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: order-api
+    spec:
+      containers:
+      - args:
+        - |
+          echo "=== 正在启动微服务业务载荷 order-api ==="
+          echo "微服务当前运行节点: $(hostname)"
+          echo "尝试跨命名空间探测达梦独立数据库: dm8-service.default:5236"
+          while true; do
+            # 持续探测跨命名空间数据库端口健康状态
+            curl -v telnet://dm8-service.default:5236 --connect-timeout 2 > /dev/null 2>&1
+            if [ $? -eq 0 ]; then
+              echo "$(date '+%Y-%m-%d %H:%M:%S') [INFO] [order-api] 数据库链路健康，成功保持与达梦 DM8 的内网通信池！"
+            else
+              echo "$(date '+%Y-%m-%d %H:%M:%S') [ERROR] [order-api] 数据库连接异常，等待重试..."
+            fi
+            sleep 5
+          done
+        command:
+        - /bin/sh
+        - -c
+        image: crpi-1y8ou2h1bufi9jp0.cn-chengdu.personal.cr.aliyuncs.com/ocoldplayo/edge-web-app:sha-aa81639
+        imagePullPolicy: IfNotPresent
+        name: order-api
+        resources:
+          limits:
+            cpu: 100m
+            memory: 128Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      nodeSelector:
+        kubernetes.io/hostname: ali-worker
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
