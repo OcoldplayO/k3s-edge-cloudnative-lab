@@ -9,7 +9,7 @@ on:
       - main
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -129,41 +129,26 @@ jobs:
           context: ./docker/web-app
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: ${{ steps.meta.outputs.labels }} 
 
-      # 9.5 接入 Tailscale 加密内网（Ephemeral 临时节点，任务结束自动销毁）
-      - name: 🔗 接入 Tailscale Mesh 加密内网
+      # 10. GitOps Pull 闭环：回写清单镜像 Tag 并双推（Argo CD 自动感知同步）
+      - name: Update manifest tag & push to GitHub/Gitee
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: tailscale/github-action@v2
-        with:
-          authkey: ${{ secrets.TS_AUTHKEY }}      
-
-      # 10. 走 Tailscale 内网持续交付 (CD)：握手阿里云 Master 并触发滚动更新
-      - name: Deploy to AliCloud K3s Cluster
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.K3S_MASTER_IP }}
-          port: ${{ secrets.K3S_SSH_PORT }}
-          username: root
-          key: ${{ secrets.K3S_SSH_KEY }}
-          script_stop: true # 遇到任何报错立刻阻断，防止带病发布
-          script: |
-            echo "=== 1. 成功建立安全通道，已连接到 ali-master 司令部 ==="
-
-            # 提取 7 位短哈希，精准匹配 GHCR 镜像 Tag
-            SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-            echo "当前待部署的目标镜像版本 Tag: sha-${SHORT_SHA}"
-
-            echo "=== 2. 下发微服务滚动更新，锁定最新 Git SHA 镜像版本 ==="
-            kubectl set image deployment/order-api order-api=crpi-1y8ou2h1bufi9jp0.cn-chengdu.personal.cr.aliyuncs.com/ocoldplayo/edge-web-app:sha-${SHORT_SHA} -n apps
-
-            echo "=== 3. 阻塞等待滚动更新完成（最长等待 60 秒超时） ==="
-            kubectl rollout status deployment/order-api -n apps --timeout=120s
-
-            echo "=== 4. 打印最新调度拓扑，验证 Pod 是否平滑落地在 ali-worker ==="
-            kubectl get pods -n apps -o wide
-
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          sed -i "s|edge-web-app:.*|edge-web-app:sha-${SHORT_SHA}|g" manifests/argocd-apps/order-api.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet manifests/argocd-apps/order-api.yaml; then
+            echo "清单无变更，跳过推送"
+            exit 0
+          fi
+          git add manifests/argocd-apps/order-api.yaml
+          git commit -m "chore(gitops): bump order-api to sha-${SHORT_SHA} [skip ci]"
+          git push origin HEAD:main
+          git push "https://qhy777:${GITEE_TOKEN}@gitee.com/qhy777/k3s-edge-cloudnative-lab.git" HEAD:main
 
       # 11. 飞书 ChatOps 全链路闭环通知
       - name: 📢 发送飞书 ChatOps CI/CD 状态通知卡片
