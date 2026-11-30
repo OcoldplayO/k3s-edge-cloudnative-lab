@@ -41,7 +41,7 @@ spec:
         command:
         - /bin/sh
         - -c
-        image: crpi-1y8ou2h1bufi9jp0.cn-chengdu.personal.cr.aliyuncs.com/ocoldplayo/edge-web-app:sha-aa81639
+        image: crpi-1y8ou2h1bufi9jp0.cn-chengdu.personal.cr.aliyuncs.com/ocoldplayo/edge-web-app:sha-2c38d39
         imagePullPolicy: IfNotPresent
         name: order-api
         resources:
